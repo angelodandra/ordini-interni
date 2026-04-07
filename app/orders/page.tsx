@@ -28,6 +28,12 @@ function tomorrowISO() {
   return italyISO(d);
 }
 
+function dayAfterTomorrowISO() {
+  const d = new Date();
+  d.setDate(d.getDate() + 2);
+  return italyISO(d);
+}
+
 function formatDateNice(dateStr: string) {
   const d = new Date(dateStr);
   const giorni = ["Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"];
@@ -185,13 +191,6 @@ const load = async (fd?: string, td?: string) => {
         .btn-ric:hover{ opacity:0.85; }
       `}</style>
 <div style={{ marginBottom: 12, display: "flex", gap: 10, flexWrap: "wrap" }}>
-  <button className="btn-ric"
-    type="button"
-    onClick={() => materializeRecurring(todayISO())}
-    style={{ padding: "10px 14px", borderRadius: 12, border: "1px solid #111", background: "#fff", fontWeight: 900 }}
-  >
-    Genera ricorrenti OGGI
-  </button>
 
   <button className="btn-ric"
     type="button"
@@ -202,6 +201,38 @@ const load = async (fd?: string, td?: string) => {
   >
     Genera ricorrenti DOMANI
   </button>
+
+  <button className="btn-ric"
+    type="button"
+    onClick={() => {
+      materializeRecurring(dayAfterTomorrowISO());
+    }}
+    style={{ padding: "10px 14px", borderRadius: 12, border: "1px solid #111", background: "#fff", fontWeight: 900 }}
+  >
+    Genera ricorrenti DOPODOMANI
+  </button>
+
+  
+  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+    <span style={{ fontWeight: 900 }}>Genera ricorrenti per data:</span>
+    <input
+      type="date"
+      id="recurring-date"
+      style={{ padding: "10px", borderRadius: 12, border: "1px solid #111", fontWeight: 900 }}
+    />
+    <button
+      className="btn-ric"
+      type="button"
+      onClick={() => {
+        const el = document.getElementById("recurring-date") as HTMLInputElement;
+        if (el?.value) materializeRecurring(el.value);
+        else alert("Seleziona una data");
+      }}
+      style={{ padding: "10px 14px", borderRadius: 12, border: "1px solid #111", background: "#fff", fontWeight: 900 }}
+    >
+      GENERA
+    </button>
+  </div>
 </div>
 
 <h1 style={{ fontSize: 22, fontWeight: 900, margin: 0  }}>Ordini</h1>

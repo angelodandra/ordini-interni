@@ -27,10 +27,11 @@ type Customer = {
 
 type OrderItem = {
   id: number;
+  product_id?: number | null;
   description_override?: string | null;
   unit_type: "KG" | "CS" | "PZ";
   qty_units: number;
-  products: { cod: string | null; description: string } | null;
+  products: { id?: number; cod: string | null; description: string } | null;
 };
 
 export default function OrderDetailPage() {
@@ -81,6 +82,11 @@ const [activeIndex, setActiveIndex] = useState(-1);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editUnitType, setEditUnitType] = useState<"KG" | "CS" | "PZ">("CS");
   const [editQtyUnits, setEditQtyUnits] = useState<string>("");
+  const [editProduct, setEditProduct] = useState<Product | null>(null);
+  const [rowDesc, setRowDesc] = useState<string>("");
+  const [editProdQuery, setEditProdQuery] = useState<string>("");
+  const [editProdResults, setEditProdResults] = useState<Product[]>([]);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => {
     loadOrder();
@@ -141,7 +147,7 @@ const [activeIndex, setActiveIndex] = useState(-1);
 const loadItems = async () => {
     const { data, error } = await supabase
       .from("order_items")
-      .select("id,unit_type,qty_units,description_override,products(cod,description)")
+      .select("id,product_id,unit_type,qty_units,description_override,products(id,cod,description)")
       .eq("order_id", orderId)
       .order("id", { ascending: true });
 
@@ -338,24 +344,94 @@ setProductQuery(`${p.cod ?? ""} - ${p.description}`);
     setEditingId(it.id);
     setEditUnitType(it.unit_type);
     setEditQtyUnits(String(it.qty_units));
+    const pid = Number(it.product_id ?? it.products?.id ?? 0);
+    setEditProduct(
+      pid
+        ? { id: pid, cod: it.products?.cod ?? null, description: it.products?.description ?? "" }
+        : null
+    );
+    setRowDesc((it.description_override ?? it.products?.description ?? "").toString());
+    setEditProdQuery("");
+    setEditProdResults([]);
   };
 
   const cancelEdit = () => {
     setEditingId(null);
     setEditQtyUnits("");
+    setEditProduct(null);
+    setRowDesc("");
+    setEditProdQuery("");
+    setEditProdResults([]);
+  };
+
+  // ricerca prodotto dentro la riga in modifica
+  const debouncedEditQuery = useDebouncedValue(editProdQuery, 220);
+  useEffect(() => {
+    const raw = debouncedEditQuery.trim();
+    if (raw.length < 2) {
+      setEditProdResults([]);
+      return;
+    }
+    (async () => {
+      const q = raw.toUpperCase();
+      const { data: byCod } = await supabase
+        .from("products")
+        .select("id,cod,description")
+        .eq("is_active", true)
+        .ilike("cod", `${q}%`)
+        .order("cod", { ascending: true })
+        .limit(10);
+      const { data: byDesc } = await supabase
+        .from("products")
+        .select("id,cod,description")
+        .eq("is_active", true)
+        .ilike("description", `%${raw}%`)
+        .order("description", { ascending: true })
+        .limit(15);
+      const seen = new Set<number>();
+      const merged: Product[] = [];
+      for (const p of [...((byCod ?? []) as Product[]), ...((byDesc ?? []) as Product[])]) {
+        if (!seen.has(p.id)) {
+          seen.add(p.id);
+          merged.push(p);
+        }
+      }
+      setEditProdResults(merged.slice(0, 15));
+    })();
+  }, [debouncedEditQuery]);
+
+  const chooseEditProduct = (p: Product) => {
+    setEditProduct(p);
+    setRowDesc(p.description ?? "");
+    setEditProdQuery("");
+    setEditProdResults([]);
   };
 
   const saveEdit = async () => {
     if (!editingId) return;
-    const n = Number(editQtyUnits);
+    if (isLocked) return alert("Ordine stampato: non puoi modificare.");
+    const n = Number(String(editQtyUnits).replace(",", "."));
     if (!Number.isFinite(n) || n <= 0) return alert("Quantità non valida");
+    if (!editProduct) return alert("Seleziona un prodotto");
 
-    const { error } = await supabase
+    const d = rowDesc.trim();
+    const override = d && d !== (editProduct.description ?? "").trim() ? d : null;
+
+    setSavingEdit(true);
+    const { data, error } = await supabase
       .from("order_items")
-      .update({ unit_type: editUnitType, qty_units: n })
-      .eq("id", editingId);
+      .update({
+        product_id: editProduct.id,
+        description_override: override,
+        unit_type: editUnitType,
+        qty_units: n,
+      })
+      .eq("id", editingId)
+      .select("id");
+    setSavingEdit(false);
 
     if (error) return alert(error.message);
+    if (!data || data.length === 0) return alert("Modifica NON salvata: permessi insufficienti.");
 
     cancelEdit();
     await loadItems();
@@ -371,7 +447,95 @@ setProductQuery(`${p.cod ?? ""} - ${p.description}`);
     await loadItems();
   };
 
-  const doneMenu = () => {
+  // ---- modifiche non salvate (data / note) quando si esce dall'ordine ----
+  const itDate = (iso: string) => {
+    const [y, m, d] = String(iso || "").slice(0, 10).split("-");
+    return y && m && d ? `${d}/${m}/${y}` : iso;
+  };
+
+  const pendingRef = useRef<{ date: string | null; notes: string | null; origDate: string }>({
+    date: null,
+    notes: null,
+    origDate: "",
+  });
+  {
+    const orig = String(order?.order_date ?? "").slice(0, 10);
+    const dateDirty = !!order && !isLocked && !!editOrderDate && editOrderDate !== orig;
+    const notesDirty = !!order && !isLocked && (notes || "").trim() !== String(order?.notes ?? "").trim();
+    pendingRef.current = {
+      date: dateDirty ? editOrderDate : null,
+      notes: notesDirty ? notes : null,
+      origDate: orig,
+    };
+  }
+
+  // chiede conferma e salva (o scarta) le modifiche pendenti; ritorna false se il salvataggio fallisce
+  const handlePendingChanges = async (): Promise<boolean> => {
+    const p = pendingRef.current;
+    if (p.date) {
+      const ok = confirm(
+        `Data modificata: da ${itDate(p.origDate)} a ${itDate(p.date)}.\n\nOK = salva la nuova data\nAnnulla = lascia la data com'era`
+      );
+      if (ok) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) {
+          alert("Data non valida");
+          return false;
+        }
+        const { error } = await supabase.from("orders").update({ order_date: p.date }).eq("id", orderId);
+        if (error) {
+          alert("Data NON salvata: " + error.message);
+          return false;
+        }
+      }
+    }
+    if (p.notes !== null) {
+      const ok = confirm("Note ordine modificate.\n\nOK = salva le note\nAnnulla = lascia le note com'erano");
+      if (ok) {
+        const { error } = await supabase
+          .from("orders")
+          .update({ notes: (p.notes || "").trim() || null })
+          .eq("id", orderId);
+        if (error) {
+          alert("Note NON salvate: " + error.message);
+          return false;
+        }
+      }
+    }
+    pendingRef.current = { date: null, notes: null, origDate: p.origDate };
+    return true;
+  };
+
+  // intercetta i link (menu in alto, ecc.) quando ci sono modifiche non salvate
+  useEffect(() => {
+    const onClick = async (e: MouseEvent) => {
+      const p = pendingRef.current;
+      if (!p.date && p.notes === null) return;
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || a.target === "_blank") return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (await handlePendingChanges()) router.push(url.pathname + url.search);
+    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const p = pendingRef.current;
+      if (!p.date && p.notes === null) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const doneMenu = async () => {
+    if (!(await handlePendingChanges())) return;
     const goNew = confirm("Vuoi inserire un altro ordine?");
     if (goNew) router.push("/orders/new");
     else router.push("/orders");
@@ -530,7 +694,9 @@ setProductQuery(`${p.cod ?? ""} - ${p.description}`);
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <button
-            onClick={() => router.push(`/orders/${orderId}/print`)}
+            onClick={async () => {
+              if (await handlePendingChanges()) router.push(`/orders/${orderId}/print`);
+            }}
             style={{ padding: 10, borderRadius: 10, border: "1px solid #111", background: "white", fontWeight: 900, cursor: "pointer" }}
           >
             🖨️ Stampa
@@ -717,90 +883,134 @@ setProductQuery(`${p.cod ?? ""} - ${p.description}`);
         {items.length === 0 ? (
           <p style={{ marginTop: 10, opacity: 0.7 }}>Nessuna riga inserita.</p>
         ) : (
-          <div style={{ marginTop: 12, overflowX: "auto" }}>
-            <table style={{ borderCollapse: "collapse", minWidth: 820 }}>
-              <thead>
-                <tr>
-                  {["Prodotto", "Q.tà", "Azioni"].map((h) => (
-                    <th key={h} style={{ textAlign: "left", borderBottom: "1px solid #ddd", padding: "10px 8px", fontWeight: 900, whiteSpace: "nowrap" }}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((it) => {
-                  const isEditing = editingId === it.id;
+          <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, maxWidth: 820 }}>
+            {items.map((it) => {
+              const isEditing = editingId === it.id;
+              const btn = (extra: React.CSSProperties = {}): React.CSSProperties => ({
+                padding: "10px 12px",
+                borderRadius: 10,
+                background: "white",
+                color: "#111",
+                fontWeight: 900,
+                border: "1px solid #111",
+                cursor: isLocked ? "not-allowed" : "pointer",
+                opacity: isLocked ? 0.6 : 1,
+                fontFamily: "inherit",
+                ...extra,
+              });
 
-                  return (
-                    <tr key={it.id}>
-                      <td style={{ borderBottom: "1px solid #f0f0f0", padding: "10px 8px" }}>
-                        <div style={{ fontWeight: 900 }}>{it.description_override ?? it.products?.description ?? ""}{it.description_override ? " ✎" : ""}</div>
-                        <div style={{ fontSize: 12, opacity: 0.7 }}>{it.products?.cod ?? ""}</div>
-                      </td>
+              if (!isEditing) {
+                return (
+                  <div
+                    key={it.id}
+                    style={{
+                      border: "1px solid #e5e5e5",
+                      borderRadius: 12,
+                      padding: "10px 12px",
+                      background: "white",
+                      display: "flex",
+                      gap: 10,
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+                      <div style={{ fontWeight: 900, overflowWrap: "anywhere" }}>
+                        {it.description_override ?? it.products?.description ?? ""}
+                        {it.description_override ? " ✎" : ""}
+                      </div>
+                      <div style={{ fontSize: 12, opacity: 0.7 }}>{it.products?.cod ?? ""}</div>
+                    </div>
+                    <strong style={{ whiteSpace: "nowrap", fontSize: 16 }}>
+                      {it.qty_units} {it.unit_type}
+                    </strong>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button onClick={() => startEdit(it)} disabled={isLocked || editingId !== null} style={btn({ opacity: isLocked || editingId !== null ? 0.5 : 1 })}>
+                        Modifica
+                      </button>
+                      <button onClick={() => deleteItem(it.id)} disabled={isLocked} style={btn({ color: "crimson", border: "1px solid crimson" })}>
+                        Cancella
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
 
-                      <td style={{ borderBottom: "1px solid #f0f0f0", padding: "10px 8px", whiteSpace: "nowrap" }}>
-                        {isEditing ? (
-                          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                            <div style={{ display: "flex", gap: 8, minWidth: 220 }}>
-                              <UnitButton t="KG" value={editUnitType} onChange={setEditUnitType} />
-                              <UnitButton t="CS" value={editUnitType} onChange={setEditUnitType} />
-                              <UnitButton t="PZ" value={editUnitType} onChange={setEditUnitType} />
-                            </div>
-                            <input
-                              type="number"
-                              value={editQtyUnits}
-                              onChange={(e) => setEditQtyUnits(e.target.value)}
-                              style={{ padding: 10, borderRadius: 10, border: "1px solid #ddd", width: 120 }}
-                              disabled={isLocked}
-                            />
-                          </div>
-                        ) : (
-                          <strong>{it.qty_units} {it.unit_type}</strong>
-                        )}
-                      </td>
+              return (
+                <div
+                  key={it.id}
+                  style={{ border: "2px solid #111", borderRadius: 12, padding: 12, background: "#fafafa", display: "grid", gap: 10 }}
+                >
+                  <div style={{ fontWeight: 900 }}>Modifica riga</div>
 
-                      <td style={{ borderBottom: "1px solid #f0f0f0", padding: "10px 8px", whiteSpace: "nowrap" }}>
-                        {isEditing ? (
-                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 900, opacity: 0.7, marginBottom: 4 }}>Articolo</div>
+                    <div style={{ fontWeight: 900 }}>
+                      {editProduct ? `${editProduct.cod ?? ""} - ${editProduct.description}` : "(nessun prodotto)"}
+                    </div>
+                    <div style={{ position: "relative", marginTop: 6 }}>
+                      <input
+                        value={editProdQuery}
+                        onChange={(e) => setEditProdQuery(e.target.value)}
+                        placeholder="Cambia articolo: scrivi COD o descrizione..."
+                        style={{ padding: 10, width: "100%", borderRadius: 10, border: "1px solid #ddd", boxSizing: "border-box" }}
+                        inputMode="search"
+                        autoComplete="off"
+                      />
+                      {editProdResults.length > 0 && (
+                        <div style={{ position: "absolute", zIndex: 20, left: 0, right: 0, top: 46, border: "1px solid #ddd", borderRadius: 10, background: "white", maxHeight: 240, overflowY: "auto" }}>
+                          {editProdResults.map((p) => (
                             <button
-                              onClick={saveEdit}
-                              disabled={isLocked}
-                              style={{ padding: "10px 12px", borderRadius: 10, background: isLocked ? "#f2f2f2" : "black", color: isLocked ? "#666" : "white", fontWeight: 900, border: "1px solid #111", cursor: isLocked ? "not-allowed" : "pointer" }}
+                              key={p.id}
+                              type="button"
+                              onClick={() => chooseEditProduct(p)}
+                              style={{ display: "block", width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderBottom: "1px solid #eee", background: "white", cursor: "pointer", fontFamily: "inherit" }}
                             >
-                              Salva
+                              <div style={{ fontWeight: 900 }}>{p.cod ?? ""}</div>
+                              <div style={{ fontSize: 12, opacity: 0.7 }}>{p.description}</div>
                             </button>
-                            <button
-                              onClick={cancelEdit}
-                              style={{ padding: "10px 12px", borderRadius: 10, background: "white", color: "#111", fontWeight: 900, border: "1px solid #111", cursor: "pointer" }}
-                            >
-                              Annulla
-                            </button>
-                          </div>
-                        ) : (
-                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            <button
-                              onClick={() => startEdit(it)}
-                              disabled={isLocked}
-                              style={{ padding: "10px 12px", borderRadius: 10, background: "white", color: "#111", fontWeight: 900, border: "1px solid #111", cursor: isLocked ? "not-allowed" : "pointer", opacity: isLocked ? 0.6 : 1 }}
-                            >
-                              Modifica
-                            </button>
-                            <button
-                              onClick={() => deleteItem(it.id)}
-                              disabled={isLocked}
-                              style={{ padding: "10px 12px", borderRadius: 10, background: "white", color: "crimson", fontWeight: 900, border: "1px solid crimson", cursor: isLocked ? "not-allowed" : "pointer", opacity: isLocked ? 0.6 : 1 }}
-                            >
-                              Cancella
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 900, opacity: 0.7, marginBottom: 4 }}>Descrizione (solo per questo ordine)</div>
+                    <input
+                      value={rowDesc}
+                      onChange={(e) => setRowDesc(e.target.value)}
+                      style={{ padding: 10, width: "100%", borderRadius: 10, border: "1px solid #ddd", boxSizing: "border-box", fontWeight: 700 }}
+                    />
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 900, opacity: 0.7, marginBottom: 4 }}>Quantità</div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <UnitButton t="KG" value={editUnitType} onChange={setEditUnitType} />
+                      <UnitButton t="CS" value={editUnitType} onChange={setEditUnitType} />
+                      <UnitButton t="PZ" value={editUnitType} onChange={setEditUnitType} />
+                    </div>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      value={editQtyUnits}
+                      onChange={(e) => setEditQtyUnits(e.target.value)}
+                      style={{ marginTop: 8, padding: 10, width: "100%", borderRadius: 10, border: "1px solid #ddd", boxSizing: "border-box" }}
+                    />
+                  </div>
+
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button onClick={saveEdit} disabled={savingEdit} style={btn({ background: "black", color: "white", opacity: savingEdit ? 0.6 : 1 })}>
+                      {savingEdit ? "Salvo..." : "Salva riga"}
+                    </button>
+                    <button onClick={cancelEdit} style={btn()}>
+                      Annulla
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

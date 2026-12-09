@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseBrowser";
 
@@ -9,10 +10,32 @@ type OrderRow = {
   order_date: string;
   customers: { name: string } | null;
   status: string | null;
+  notes?: string | null;
 
   is_recurring?: boolean | null;
   recurring_order_id?: number | null;
 };
+
+type SortKey = "id" | "cliente" | "order_date";
+
+function SortTh({
+  label, short, k, sortKey, sortDir, onSort,
+}: {
+  label: string; short?: string; k: SortKey; sortKey: SortKey; sortDir: "asc" | "desc"; onSort: (k: SortKey) => void;
+}) {
+  const active = k === sortKey;
+  return (
+    <th onClick={() => onSort(k)} title="Clicca per ordinare">
+      {short ? (
+        <>
+          <span className="lbl-long">{label}</span>
+          <span className="lbl-short">{short}</span>
+        </>
+      ) : label}{" "}
+      <span style={{ opacity: active ? 1 : 0.35 }}>{active ? (sortDir === "asc" ? "▲" : "▼") : "↕"}</span>
+    </th>
+  );
+}
 
 function italyISO(d: Date) {
   return d.toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
@@ -44,6 +67,7 @@ function formatDateNice(dateStr: string) {
 }
 
 export default function OrdersPage() {
+  const router = useRouter();
   const [fromDate, setFromDate] = useState<string>(todayISO());
   const [toDate, setToDate] = useState<string>(todayISO());
   const [rows, setRows] = useState<OrderRow[]>([]);
@@ -51,6 +75,16 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(false);
   const [myRole, setMyRole] = useState<string>("viewer");
   const [q, setQ] = useState<string>("");
+  const [sortKey, setSortKey] = useState<SortKey>("order_date");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+
+  const toggleSort = (k: SortKey) => {
+    if (k === sortKey) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    else {
+      setSortKey(k);
+      setSortDir("asc");
+    }
+  };
 
   const subtitle = useMemo(() => {
     if (!fromDate || !toDate) return "";
@@ -64,6 +98,19 @@ export default function OrdersPage() {
     if (!needle) return rows;
     return rows.filter((o) => ((o.customers?.name ?? "").toString().toLowerCase()).includes(needle));
   }, [rows, q]);
+
+  const sortedRows = useMemo(() => {
+    const m = sortDir === "asc" ? 1 : -1;
+    return [...filteredRows].sort((a, b) => {
+      let c = 0;
+      if (sortKey === "id") c = a.id - b.id;
+      else if (sortKey === "cliente")
+        c = (a.customers?.name ?? "").localeCompare(b.customers?.name ?? "", "it", { sensitivity: "base" });
+      else c = a.order_date.localeCompare(b.order_date);
+      if (c === 0) c = a.id - b.id;
+      return c * m;
+    });
+  }, [filteredRows, sortKey, sortDir]);
 
     const loadMyRole = async () => {
     const { data } = await supabase.auth.getUser();
@@ -92,7 +139,7 @@ const load = async (fd?: string, td?: string) => {
 
     const { data, error } = await supabase
       .from("orders")
-      .select("id,order_date,status,recurring_order_id,is_recurring,customers(name),order_items(id,qty_units)")
+      .select("id,order_date,status,notes,recurring_order_id,is_recurring,customers(name),order_items(id,qty_units)")
       .gte("order_date", f)
       .lte("order_date", t)
       .order("order_date", { ascending: true })
@@ -110,6 +157,7 @@ const load = async (fd?: string, td?: string) => {
         id: o.id,
         order_date: o.order_date,
         status: o.status,
+        notes: o.notes,
         customers: o.customers,
         is_recurring: o.is_recurring,
         recurring_order_id: o.recurring_order_id,
@@ -189,6 +237,32 @@ const load = async (fd?: string, td?: string) => {
       <style>{`
         .btn-ric{ cursor:pointer; transition:opacity 120ms ease; }
         .btn-ric:hover{ opacity:0.85; }
+        .order-note{ margin-top:4px; font-size:13px; font-weight:600; color:#444; white-space:pre-wrap; overflow-wrap:anywhere; }
+        .orders-table-wrap{ margin-top:14px; border-radius:14px; border:1px solid var(--brand-100); background:var(--card); box-shadow:var(--shadow); overflow:hidden; }
+        .orders-table{ width:100%; border-collapse:collapse; }
+        .orders-table th{ text-align:left; padding:10px 12px; background:#111; color:#fff; font-weight:900; font-size:14px; cursor:pointer; user-select:none; white-space:nowrap; }
+        .orders-table th:hover{ background:#333; }
+        .orders-table td{ vertical-align:top; padding:10px 12px; border-top:1px solid #eee; font-weight:800; font-size:15px; }
+        .orders-table tbody tr{ cursor:pointer; }
+        .orders-table tbody tr:nth-child(even){ background:#fafafa; }
+        .orders-table tbody tr:hover{ background:#eef4ff; }
+        .orders-table td.num{ width:1%; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .orders-table td.dt{ width:1%; white-space:nowrap; opacity:0.8; }
+        .orders-table .tnote{ margin-top:2px; font-size:11.5px; font-weight:600; color:#666; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.3; }
+        .orders-table th.act{ cursor:default; width:1%; }
+        .orders-table th.act:hover{ background:#111; }
+        .orders-table td.act{ width:1%; white-space:nowrap; text-align:right; }
+        .orders-table .del{ padding:4px 8px; border-radius:10px; border:1px solid #d11; background:#fff; color:#d11; font-weight:900; font-size:12px; line-height:1; cursor:pointer; font-family:inherit; }
+        .orders-table .del:hover{ background:#fff0f0; }
+        .orders-table .ric{ margin-left:8px; padding:2px 8px; border-radius:999px; background:#111; color:#fff; font-size:11px; white-space:nowrap; }
+        .orders-table .lbl-short{ display:none; }
+        @media (max-width: 600px){
+          .orders-table th, .orders-table td{ padding:9px 6px; font-size:13px; }
+          .orders-table .lbl-long{ display:none; }
+          .orders-table .lbl-short{ display:inline; }
+          .orders-table td.dt{ white-space:normal; width:auto; min-width:64px; }
+          .orders-table .del{ padding:4px 6px; font-size:11px; }
+        }
       `}</style>
 <div style={{ marginBottom: 12, display: "flex", gap: 10, flexWrap: "wrap" }}>
 
@@ -379,85 +453,44 @@ const load = async (fd?: string, td?: string) => {
       {err ? <pre style={{ color: "crimson", marginTop: 12 }}>{err}</pre> : null}
       {loading ? <div style={{ marginTop: 12, opacity: 0.7, fontWeight: 800 }}>Carico...</div> : null}
 
-      <div style={{ marginTop: 14, display: "grid", gap: 10 }}>
-        {filteredRows.map((o) => (
-          <Link
-            key={o.id}
-            href={`/orders/${o.id}`}
-            style={{
-              display: "block",
-              padding: "10px 12px",
-              paddingRight: 90,
-              position: "relative",
-              borderRadius: 14,
-              border: "1px solid var(--brand-100)",
-              background: "var(--card)",
-              boxShadow: "var(--shadow)",
-              textDecoration: "none",
-              color: "#111",
-            }}
-          >
-            
-            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, fontWeight: 900 }}>
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      <div className="orders-table-wrap">
+        <table className="orders-table">
+          <thead>
+            <tr>
+              <SortTh label="N° ordine" short="N°" k="id" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+              <SortTh label="Data" k="order_date" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+              <SortTh label="Cliente" k="cliente" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+              <th className="act" aria-label="Azioni"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {sortedRows.map((o) => (
+              <tr key={o.id} onClick={() => router.push(`/orders/${o.id}`)}>
+                <td className="num">{o.id}</td>
+                <td className="dt">{formatDateNice(o.order_date).replace("-", "\u2011")}</td>
+                <td className="cli">
                   {o.customers?.name ?? ""}
-                </span>
-
-                {o.is_recurring ? (
-                  <span
-                    style={{
-                      padding: "2px 8px",
-                      borderRadius: 999,
-                      background: "#111",
-                      color: "#fff",
-                      fontWeight: 900,
-                      fontSize: 12,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 6,
-                      flex: "0 0 auto",
+                  {o.is_recurring ? <span className="ric">🔁 RIC</span> : null}
+                  {o.notes && o.notes.trim() ? <div className="tnote">📝 {o.notes.trim()}</div> : null}
+                </td>
+                <td className="act">
+                  <button
+                    type="button"
+                    className="del"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      deleteOrder(o.id);
                     }}
                   >
-                    🔁 RIC
-                  </span>
-                ) : null}
-              </div>
-
-              <div style={{ marginLeft: "auto", fontWeight: 800, opacity: 0.75, whiteSpace: "nowrap" }}>
-                {formatDateNice(o.order_date)}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                deleteOrder(o.id);
-              }}
-              style={{
-                position: "absolute",
-                top: 10,
-                right: 10,
-                padding: "4px 8px",
-                borderRadius: 10,
-                border: "1px solid #d11",
-                background: "#fff",
-                color: "#d11",
-                fontWeight: 900,
-                fontSize: 12,
-                lineHeight: 1,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
-            >
-              Elimina
-            </button>
-</Link>
-        ))}
-
-        {filteredRows.length === 0 && !err && !loading ? (
+                    Elimina
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {sortedRows.length === 0 && !err && !loading ? (
           <div style={{ padding: 12, opacity: 0.7 }}>Nessun ordine in questo intervallo.</div>
         ) : null}
       </div>

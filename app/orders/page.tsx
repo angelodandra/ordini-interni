@@ -321,7 +321,7 @@ const load = async (fd?: string, td?: string) => {
   </button>
 
   
-  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
     <span style={{ fontWeight: 900 }}>Genera ricorrenti per data:</span>
     <input
       type="date"

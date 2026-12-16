@@ -37,6 +37,7 @@ export default function TopNav() {
     return (
       <Link
         href={href}
+        className="topnav-link"
         style={{
           padding: "10px 12px",
           borderRadius: 12,
@@ -107,9 +108,19 @@ export default function TopNav() {
       <style>{`
         .brand-text { display: none; }
         @media (min-width: 700px) { .brand-text { display: inline; } }
+        .topnav-links { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+        .topnav-links::-webkit-scrollbar { display: none; }
+        @media (max-width: 600px) {
+          .topnav-bar { padding: 10px 10px !important; gap: 8px !important; }
+          .topnav-links { gap: 5px !important; }
+          .topnav-link { padding: 7px 8px !important; font-size: 13px; border-radius: 10px !important; }
+        }
+        @media (max-width: 430px) { .topnav-logo { display: none !important; } }
+        .topnav-menu { flex: 0 0 auto; }
       `}</style>
 
       <div
+        className="topnav-bar"
         style={{
           maxWidth: 1200,
           margin: "0 auto",
@@ -121,6 +132,7 @@ export default function TopNav() {
       >
         <Link
           href="/orders"
+          className="topnav-logo"
           style={{
             display: "flex",
             alignItems: "center",
@@ -162,7 +174,7 @@ export default function TopNav() {
           </span>
         </Link>
 
-        <nav style={{ display: "flex", gap: 8, alignItems: "center", flex: 1 }}>
+        <nav className="topnav-links" style={{ display: "flex", gap: 8, alignItems: "center", flex: 1 }}>
           <NavLink href="/orders" label="Ordini" />
           <NavLink href="/prints" label="Stampe" />
           <NavLink href="/inventory" label="Inventario" />
@@ -173,6 +185,7 @@ export default function TopNav() {
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-label="Apri menu"
+          className="topnav-menu"
           style={{
             padding: "10px 12px",
             borderRadius: 12,

@@ -166,6 +166,7 @@ export default function TopNav() {
           <NavLink href="/orders" label="Ordini" />
           <NavLink href="/prints" label="Stampe" />
           <NavLink href="/inventory" label="Inventario" />
+          <NavLink href="/vendite" label="Controllo" />
         </nav>
 
         <button

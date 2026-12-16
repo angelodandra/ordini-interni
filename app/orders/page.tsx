@@ -93,6 +93,9 @@ export default function OrdersPage() {
   }, [fromDate, toDate]);
 
 
+  // Ricerca attiva = date diverse da "oggi": la data AL resta evidenziata, cosi' chi torna sulla lista lo vede.
+  const ricercaAttiva = !!fromDate && !!toDate && !(fromDate === todayISO() && toDate === todayISO());
+
   const filteredRows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     if (!needle) return rows;
@@ -190,8 +193,39 @@ const load = async (fd?: string, td?: string) => {
     await load();
   };
 
+  // Ricerca ricordata: nell'indirizzo (?dal=&al=&q=) cosi' il tasto Indietro la ritrova,
+  // e nella scheda del browser (sessionStorage) per quando si torna da "Fine" o dal menu.
+  const salvaRicerca = (f: string, t: string, filtro: string) => {
+    try {
+      const p = new URLSearchParams();
+      p.set("dal", f); p.set("al", t);
+      if (filtro.trim()) p.set("q", filtro.trim());
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}?${p.toString()}`);
+      sessionStorage.setItem("ordini_ricerca", JSON.stringify({ dal: f, al: t, q: filtro }));
+    } catch {}
+  };
+
+  const [ripristinata, setRipristinata] = useState(false);
   useEffect(() => {
-    load(fromDate, toDate);
+    if (ripristinata && fromDate && toDate) salvaRicerca(fromDate, toDate, q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromDate, toDate, q, ripristinata]);
+
+  useEffect(() => {
+    let f = fromDate, t = toDate, filtro = "";
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const isoOk = (s: string | null) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+      if (isoOk(p.get("dal")) && isoOk(p.get("al"))) {
+        f = p.get("dal")!; t = p.get("al")!; filtro = p.get("q") ?? "";
+      } else {
+        const s = JSON.parse(sessionStorage.getItem("ordini_ricerca") ?? "null");
+        if (s && isoOk(s.dal) && isoOk(s.al)) { f = s.dal; t = s.al; filtro = s.q ?? ""; }
+      }
+    } catch {}
+    setFromDate(f); setToDate(t); setQ(filtro);
+    setRipristinata(true);
+    load(f, t);
     loadMyRole();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -345,9 +379,13 @@ const load = async (fd?: string, td?: string) => {
             type="date"
             value={toDate}
             onChange={(e) => setToDate(e.target.value)}
-            style={{ padding: 10, borderRadius: 10, border: "1px solid var(--brand-100)",
-              background: "var(--card)",
-              boxShadow: "var(--shadow)", marginLeft: 6 }}
+            title={ricercaAttiva ? "Ricerca attiva: premi Oggi per tornare al giorno corrente" : undefined}
+            style={ricercaAttiva
+              ? { padding: 10, borderRadius: 10, border: "2px solid #92400e", background: "#fef3c7",
+                  color: "#92400e", fontWeight: 700, boxShadow: "var(--shadow)", marginLeft: 6 }
+              : { padding: 10, borderRadius: 10, border: "1px solid var(--brand-100)",
+                  background: "var(--card)",
+                  boxShadow: "var(--shadow)", marginLeft: 6 }}
           />
         </label>
 

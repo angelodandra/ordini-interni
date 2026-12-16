@@ -496,7 +496,7 @@ const load = async (fd?: string, td?: string) => {
           <thead>
             <tr>
               <SortTh label="N° ordine" short="N°" k="id" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-              <SortTh label="Data" k="order_date" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+              <SortTh label="Consegna" k="order_date" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
               <SortTh label="Cliente" k="cliente" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
               <th className="act" aria-label="Azioni"></th>
             </tr>

@@ -30,6 +30,10 @@ function inizioSettimana() { const d = new Date(); const g = (d.getDay() + 6) % 
 function inizioMese(scarto = 0) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + scarto); return italyISO(d); }
 function fineMeseScorso() { const d = new Date(); d.setDate(0); return italyISO(d); }
 function inizioAnno() { const d = new Date(); return `${d.getFullYear()}-01-01`; }
+// fine dei periodi: comprende anche le consegne gia' programmate nei giorni dopo oggi
+function fineSettimana() { const d = new Date(); const g = (d.getDay() + 6) % 7; d.setDate(d.getDate() - g + 6); return italyISO(d); }
+function fineMese() { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1); d.setDate(0); return italyISO(d); }
+function fineAnno() { const d = new Date(); return `${d.getFullYear()}-12-31`; }
 
 function fmtData(s: string) { const [y, m, d] = s.split("-"); return `${d}/${m}/${y.slice(2)}`; }
 function fmtNum(n: number) { return n ? n.toLocaleString("it-IT", { maximumFractionDigits: 2 }) : "—"; }
@@ -52,7 +56,7 @@ const btn = (attivo = false): React.CSSProperties => ({
 export default function ControlloVendite() {
   const [q, setQ] = useState("");
   const [dal, setDal] = useState(inizioMese());
-  const [al, setAl] = useState(oggi());
+  const [al, setAl] = useState(fineMese());
   const [tutte, setTutte] = useState<Riga[] | null>(null); // tutto il periodo, caricato una volta
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -95,14 +99,14 @@ export default function ControlloVendite() {
 
   const periodo = (f: string, t: string) => { setDal(f); setAl(t); cerca(f, t); };
 
-  // filtro mentre si scrive: tutte le parole devono comparire in COD o descrizione (anche quella cambiata nell'ordine)
+  // filtro mentre si scrive: tutte le parole devono comparire in cliente, COD o descrizione (anche quella cambiata nell'ordine)
   const cercato = q.trim();
   const righe = useMemo(() => {
     if (!tutte) return null;
     const ps = cercato.toLowerCase().split(/\s+/).filter(Boolean);
     if (!ps.length) return tutte;
     return tutte.filter((r) => {
-      const t = `${r.cod} ${r.descrizione} ${r.descrizione_ordine ?? ""}`.toLowerCase();
+      const t = `${r.cliente} ${r.cod} ${r.descrizione} ${r.descrizione_ordine ?? ""}`.toLowerCase();
       return ps.every((p) => t.includes(p));
     });
   }, [tutte, cercato]);
@@ -171,10 +175,10 @@ export default function ControlloVendite() {
       COD: a.cod, Articolo: a.descrizione, KG: a.tot.KG, CS: a.tot.CS, PZ: a.tot.PZ, Clienti: a.clienti.size,
     })));
     const ws2 = XLSX.utils.json_to_sheet(perCliente.map((c) => ({
-      Cliente: c.cliente, KG: c.tot.KG, CS: c.tot.CS, PZ: c.tot.PZ, Ordini: c.ordini.size, "Ultimo ordine": fmtData(c.ultimo),
+      Cliente: c.cliente, KG: c.tot.KG, CS: c.tot.CS, PZ: c.tot.PZ, Ordini: c.ordini.size, "Ultima consegna": fmtData(c.ultimo),
     })));
     const ws3 = XLSX.utils.json_to_sheet(righe.map((r) => ({
-      Data: fmtData(r.data), Ordine: r.ordine, Cliente: r.cliente, COD: r.cod,
+      "Data consegna": fmtData(r.data), Ordine: r.ordine, Cliente: r.cliente, COD: r.cod,
       Articolo: r.descrizione_ordine || r.descrizione, Unità: r.unita, Quantità: r.qta,
     })));
     XLSX.utils.book_append_sheet(wb, ws1, "Per articolo");
@@ -213,14 +217,14 @@ export default function ControlloVendite() {
 
       <h1 style={{ fontSize: 24, fontWeight: 900, margin: "4px 0 2px" }}>Controllo vendite</h1>
       <p style={{ margin: "0 0 12px", color: "var(--muted)", fontWeight: 600 }}>
-        Quantità ordinate (non importi). Lascia vuoto per vedere tutto, oppure scrivi un articolo o una parola, per esempio <i>calamari</i>.
+        Quantità ordinate (non importi), per <b>data di consegna</b>. Lascia vuoto per vedere tutto, oppure scrivi un cliente, un articolo o una parola, per esempio <i>remo</i>, <i>calamari</i> o <i>remo calamari</i>.
       </p>
 
       <div style={{ ...box, display: "grid", gap: 10 }}>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <input
             value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setQ(""); }}
-            placeholder="Tutti gli articoli (oppure scrivi: calamari, seppie, COD...)" style={{ ...inp, flex: 1, minWidth: 220, fontSize: 16 }}
+            placeholder="Tutto (oppure scrivi: cliente, calamari, COD...)" style={{ ...inp, flex: 1, minWidth: 220, fontSize: 16 }}
             autoFocus
           />
           {q && (
@@ -232,11 +236,11 @@ export default function ControlloVendite() {
           <button type="button" onClick={() => cerca()} style={{ ...btn(true), padding: "10px 18px" }}>Cerca</button>
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button type="button" style={btn()} onClick={() => periodo(inizioSettimana(), oggi())}>Questa settimana</button>
-          <button type="button" style={btn()} onClick={() => periodo(inizioMese(), oggi())}>Questo mese</button>
+          <button type="button" style={btn()} onClick={() => periodo(inizioSettimana(), fineSettimana())}>Questa settimana</button>
+          <button type="button" style={btn()} onClick={() => periodo(inizioMese(), fineMese())}>Questo mese</button>
           <button type="button" style={btn()} onClick={() => periodo(inizioMese(-1), fineMeseScorso())}>Mese scorso</button>
-          <button type="button" style={btn()} onClick={() => periodo(giorniFa(90), oggi())}>Ultimi 3 mesi</button>
-          <button type="button" style={btn()} onClick={() => periodo(inizioAnno(), oggi())}>Quest&apos;anno</button>
+          <button type="button" style={btn()} onClick={() => periodo(giorniFa(90), fineMese())}>Ultimi 3 mesi</button>
+          <button type="button" style={btn()} onClick={() => periodo(inizioAnno(), fineAnno())}>Quest&apos;anno</button>
         </div>
       </div>
 
@@ -246,7 +250,7 @@ export default function ControlloVendite() {
       {righe && !loading && (
         <>
           <div style={{ marginTop: 16, fontWeight: 900 }}>
-            {cercato ? `“${cercato}”` : "Tutti gli articoli"} dal {fmtData(dal)} al {fmtData(al)}
+            {cercato ? `“${cercato}”` : "Tutti gli articoli"} · consegne dal {fmtData(dal)} al {fmtData(al)}
           </div>
 
           {righe.length === 0 ? (
@@ -284,7 +288,7 @@ export default function ControlloVendite() {
                           {aperto === a.k && (
                             <tr className="cv-det"><td colSpan={6}>
                               <table className="cv-sub">
-                                <thead><tr><th>Cliente</th><th style={{ textAlign: "right" }}>KG</th><th style={{ textAlign: "right" }}>CS</th><th style={{ textAlign: "right" }}>PZ</th><th style={{ textAlign: "right" }}>Ordini</th><th>Ultimo</th></tr></thead>
+                                <thead><tr><th>Cliente</th><th style={{ textAlign: "right" }}>KG</th><th style={{ textAlign: "right" }}>CS</th><th style={{ textAlign: "right" }}>PZ</th><th style={{ textAlign: "right" }}>Ordini</th><th>Ultima consegna</th></tr></thead>
                                 <tbody>
                                   {clientiDiArticolo(a.k).map((c) => (
                                     <tr key={c.cliente}>
@@ -306,7 +310,7 @@ export default function ControlloVendite() {
 
                 {vista === "cliente" && (
                   <table className="cv-table">
-                    <thead><tr><th>Cliente</th><th style={{ textAlign: "right" }}>KG</th><th style={{ textAlign: "right" }}>CS</th><th style={{ textAlign: "right" }}>PZ</th><th style={{ textAlign: "right" }}>Ordini</th><th>Ultimo</th></tr></thead>
+                    <thead><tr><th>Cliente</th><th style={{ textAlign: "right" }}>KG</th><th style={{ textAlign: "right" }}>CS</th><th style={{ textAlign: "right" }}>PZ</th><th style={{ textAlign: "right" }}>Ordini</th><th>Ultima consegna</th></tr></thead>
                     <tbody>
                       {perCliente.map((c) => (
                         <Fragment key={c.cliente}>
@@ -319,7 +323,7 @@ export default function ControlloVendite() {
                           {aperto === c.cliente && (
                             <tr className="cv-det"><td colSpan={6}>
                               <table className="cv-sub">
-                                <thead><tr><th>Data</th><th>Ordine</th><th>COD</th><th>Articolo</th><th style={{ textAlign: "right" }}>KG</th><th style={{ textAlign: "right" }}>CS</th><th style={{ textAlign: "right" }}>PZ</th></tr></thead>
+                                <thead><tr><th>Consegna</th><th>Ordine</th><th>COD</th><th>Articolo</th><th style={{ textAlign: "right" }}>KG</th><th style={{ textAlign: "right" }}>CS</th><th style={{ textAlign: "right" }}>PZ</th></tr></thead>
                                 <tbody>
                                   {righeDiCliente(c.cliente).map((r, i) => {
                                     const t = vuoto(); aggiungi(t, r);

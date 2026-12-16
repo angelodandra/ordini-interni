@@ -199,6 +199,9 @@ export default function ControlloVendite() {
     <main style={{ padding: "16px 14px 40px", maxWidth: 1100, margin: "0 auto", fontFamily: "system-ui, sans-serif" }}>
       <style>{`
         .cv-table { width: 100%; border-collapse: collapse; }
+        .cv-scroll { overflow: auto; max-height: calc(100dvh - var(--topnav-h, 0px) - 16px); }
+        .cv-table > thead th { position: sticky; top: 0; z-index: 3; white-space: nowrap; }
+        .cv-sub th { position: sticky; top: 33px; z-index: 2; }
         .cv-table th { text-align: left; background: #111; color: white; padding: 8px 10px; font-size: 12px; }
         .cv-table td { padding: 8px 10px; border-bottom: 1px solid #eee; font-size: 13px; }
         .cv-table tr:nth-child(even) td { background: #fafafa; }
@@ -272,7 +275,8 @@ export default function ControlloVendite() {
                 <button type="button" style={btn()} onClick={esportaExcel}>⬇ Excel</button>
               </div>
 
-              <div style={{ ...box, padding: 0, overflowX: "auto" }}>
+              {/* le righe scorrono qui dentro; le intestazioni (COD, Articolo, KG, CS, PZ...) restano ferme in alto */}
+              <div className="cv-scroll" style={{ ...box, padding: 0 }}>
                 {vista === "articolo" && (
                   <table className="cv-table">
                     <thead><tr><th>COD</th><th>Articolo</th><th style={{ textAlign: "right" }}>KG</th><th style={{ textAlign: "right" }}>CS</th><th style={{ textAlign: "right" }}>PZ</th><th style={{ textAlign: "right" }}>Clienti</th></tr></thead>

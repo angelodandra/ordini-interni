@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabaseBrowser";
 
 function isActive(pathname: string, href: string) {
@@ -17,6 +17,18 @@ export default function TopNav() {
   const [myRole, setMyRole] = useState("viewer");
 
   useEffect(() => setOpen(false), [pathname]);
+
+  // altezza della barra in alto, usata dalle tabelle per tenere ferme le intestazioni subito sotto
+  const headerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const set = () => document.documentElement.style.setProperty("--topnav-h", `${el.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const loadMyRole = async () => {
     try {
@@ -97,6 +109,7 @@ export default function TopNav() {
 
   return (
     <header
+      ref={headerRef}
       style={{
         position: "sticky",
         top: 0,

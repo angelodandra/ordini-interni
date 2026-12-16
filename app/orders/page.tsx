@@ -272,9 +272,9 @@ const load = async (fd?: string, td?: string) => {
         .btn-ric{ cursor:pointer; transition:opacity 120ms ease; }
         .btn-ric:hover{ opacity:0.85; }
         .order-note{ margin-top:4px; font-size:13px; font-weight:600; color:#444; white-space:pre-wrap; overflow-wrap:anywhere; }
-        .orders-table-wrap{ margin-top:14px; border-radius:14px; border:1px solid var(--brand-100); background:var(--card); box-shadow:var(--shadow); overflow:hidden; }
+        .orders-table-wrap{ margin-top:14px; border-radius:14px; border:1px solid var(--brand-100); background:var(--card); box-shadow:var(--shadow); overflow:auto; max-height:calc(100dvh - var(--topnav-h, 0px) - 16px); }
         .orders-table{ width:100%; border-collapse:collapse; }
-        .orders-table th{ text-align:left; padding:10px 12px; background:#111; color:#fff; font-weight:900; font-size:14px; cursor:pointer; user-select:none; white-space:nowrap; }
+        .orders-table th{ position:sticky; top:0; z-index:2; text-align:left; padding:10px 12px; background:#111; color:#fff; font-weight:900; font-size:14px; cursor:pointer; user-select:none; white-space:nowrap; }
         .orders-table th:hover{ background:#333; }
         .orders-table td{ vertical-align:top; padding:10px 12px; border-top:1px solid #eee; font-weight:800; font-size:15px; }
         .orders-table tbody tr{ cursor:pointer; }
@@ -291,11 +291,11 @@ const load = async (fd?: string, td?: string) => {
         .orders-table .ric{ margin-left:8px; padding:2px 8px; border-radius:999px; background:#111; color:#fff; font-size:11px; white-space:nowrap; }
         .orders-table .lbl-short{ display:none; }
         @media (max-width: 600px){
-          .orders-table th, .orders-table td{ padding:9px 6px; font-size:13px; }
+          .orders-table th, .orders-table td{ padding:9px 4px; font-size:13px; }
           .orders-table .lbl-long{ display:none; }
           .orders-table .lbl-short{ display:inline; }
           .orders-table td.dt{ white-space:normal; width:auto; min-width:64px; }
-          .orders-table .del{ padding:4px 6px; font-size:11px; }
+          .orders-table .del{ padding:4px 5px; font-size:11px; }
         }
       `}</style>
 <div style={{ marginBottom: 12, display: "flex", gap: 10, flexWrap: "wrap" }}>
